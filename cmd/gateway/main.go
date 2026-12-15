@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"latent-journey/pkg/api"
@@ -54,6 +55,16 @@ func main() {
 		w.Header().Set("Content-Type", "text/plain")
 	})
 
-	fmt.Println("Gateway service starting on :8080")
-	log.Fatal(http.ListenAndServe(":8080", corsMiddleware(mux)))
+	// Bind to all interfaces by default so phones/other devices on the LAN can connect.
+	// Override with BIND_ADDR (e.g. 127.0.0.1) and GATEWAY_PORT.
+	addr := envOr("BIND_ADDR", "0.0.0.0") + ":" + envOr("GATEWAY_PORT", "8080")
+	fmt.Println("Gateway service starting on " + addr)
+	log.Fatal(http.ListenAndServe(addr, corsMiddleware(mux)))
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
 }

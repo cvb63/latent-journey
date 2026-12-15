@@ -176,6 +176,19 @@ This will start all services with health checks:
 
 Visit <http://localhost:5173> in your browser to see the latent-journey interface.
 
+### 5. Optional: Use from an Android phone on your LAN
+
+The backend services bind to `0.0.0.0` by default (set `BIND_ADDR=127.0.0.1` to restrict them to
+this computer). To use the Android wrapper app (`android/`):
+
+1. Run the backend with `make dev`.
+2. Allow inbound TCP ports **8080–8085** in your firewall (local network only).
+3. Find this computer's LAN IP (`ipconfig getifaddr en0` / `hostname -I` / `ipconfig`).
+4. Enter that IP in the app on first launch (or later via ⚙).
+
+⚠️ The services have no authentication. Anyone on the same network can reach them, so use this
+only on trusted networks. Details: [android/README.md](android/README.md).
+
 ## Screenshots
 
 ### **Main Interface - Exploration Page:**

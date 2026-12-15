@@ -6,8 +6,27 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 )
+
+// Sibling service base URLs. Defaults assume all services run on the same machine;
+// override via env vars if a service runs elsewhere.
+var (
+	mlURL         = envOrDefault("ML_SERVICE_URL", "http://localhost:8081")
+	sentienceURL  = envOrDefault("SENTIENCE_SERVICE_URL", "http://localhost:8082")
+	llmURL        = envOrDefault("LLM_SERVICE_URL", "http://localhost:8083")
+	egoURL        = envOrDefault("EGO_SERVICE_URL", "http://localhost:8084")
+	embeddingsURL = envOrDefault("EMBEDDINGS_SERVICE_URL", "http://localhost:8085")
+	gatewaySelf   = envOrDefault("GATEWAY_SELF_URL", "http://localhost:8080")
+)
+
+func envOrDefault(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
 
 var hub = NewSSEHub()
 
@@ -103,7 +122,7 @@ func postVisionFrame(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body, _ := json.Marshal(map[string]string{"image_base64": in.ImageBase64})
-	resp, err := http.Post("http://localhost:8081/infer/clip", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(mlURL+"/infer/clip", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -148,7 +167,7 @@ func postVisionFrame(w http.ResponseWriter, r *http.Request) {
 	runBody, _ := json.Marshal(runReq)
 	fmt.Printf("Calling sentience /run with: %s\n", string(runBody))
 	runClient := &http.Client{Timeout: 5 * time.Second}
-	runResp, err := runClient.Post("http://localhost:8082/run", "application/json", bytes.NewReader(runBody))
+	runResp, err := runClient.Post(sentienceURL+"/run", "application/json", bytes.NewReader(runBody))
 	if err == nil && runResp.StatusCode < 400 {
 		runData, _ := io.ReadAll(runResp.Body)
 		runResp.Body.Close()
@@ -177,7 +196,7 @@ func postSentienceTokenize(w http.ResponseWriter, r *http.Request) {
 	// call Sentience service
 	body, _ := json.Marshal(in)
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Post("http://localhost:8082/tokenize", "application/json", bytes.NewReader(body))
+	resp, err := client.Post(sentienceURL+"/tokenize", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -217,7 +236,7 @@ func postSpeechTranscript(w http.ResponseWriter, r *http.Request) {
 
 	// call ML service for Whisper
 	body, _ := json.Marshal(map[string]string{"audio_base64": in.AudioBase64})
-	resp, err := http.Post("http://localhost:8081/infer/whisper", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(mlURL+"/infer/whisper", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -234,7 +253,7 @@ func postSpeechTranscript(w http.ResponseWriter, r *http.Request) {
 	// Generate text embedding for the transcript
 	var textEmbedding []float64
 	textBody, _ := json.Marshal(map[string]string{"text": out.Transcript})
-	textResp, err := http.Post("http://localhost:8081/infer/text", "application/json", bytes.NewReader(textBody))
+	textResp, err := http.Post(mlURL+"/infer/text", "application/json", bytes.NewReader(textBody))
 	if err == nil && textResp.StatusCode < 400 {
 		textData, _ := io.ReadAll(textResp.Body)
 		textResp.Body.Close()
@@ -272,7 +291,7 @@ func postSpeechTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	runBody, _ := json.Marshal(runReq)
 	runClient := &http.Client{Timeout: 5 * time.Second}
-	runResp, err := runClient.Post("http://localhost:8082/run", "application/json", bytes.NewReader(runBody))
+	runResp, err := runClient.Post(sentienceURL+"/run", "application/json", bytes.NewReader(runBody))
 	if err == nil && runResp.StatusCode < 400 {
 		runData, _ := io.ReadAll(runResp.Body)
 		runResp.Body.Close()
@@ -301,7 +320,7 @@ func postGenerateThought(w http.ResponseWriter, r *http.Request) {
 	// call LLM service
 	body, _ := json.Marshal(in)
 	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Post("http://localhost:8083/generate-thought", "application/json", bytes.NewReader(body))
+	resp, err := client.Post(llmURL+"/generate-thought", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -339,7 +358,7 @@ func postGenerateThought(w http.ResponseWriter, r *http.Request) {
 
 func getConsciousnessMetrics(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://localhost:8083/consciousness-metrics")
+	resp, err := client.Get(llmURL + "/consciousness-metrics")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -358,7 +377,7 @@ func getConsciousnessMetrics(w http.ResponseWriter, r *http.Request) {
 
 func getThoughtHistory(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://localhost:8083/thought-history")
+	resp, err := client.Get(llmURL + "/thought-history")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -380,9 +399,9 @@ func getMemory(w http.ResponseWriter, r *http.Request) {
 		Timeout: 30 * time.Second,
 	}
 
-	url := "http://localhost:8082/memory"
+	url := sentienceURL + "/memory"
 	if r.URL.RawQuery != "" {
-		url = "http://localhost:8082/memory?" + r.URL.RawQuery
+		url = sentienceURL + "/memory?" + r.URL.RawQuery
 	}
 
 	resp, err := client.Get(url)
@@ -418,7 +437,7 @@ func postEgoReflect(w http.ResponseWriter, r *http.Request) {
 
 	// Forward request to ego service
 	client := &http.Client{}
-	resp, err := client.Post("http://localhost:8084/api/ego/reflect", "application/json", bytes.NewReader(body))
+	resp, err := client.Post(egoURL+"/api/ego/reflect", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, "Failed to call ego service", http.StatusInternalServerError)
 		return
@@ -463,7 +482,7 @@ func postEgoConsolidate(w http.ResponseWriter, r *http.Request) {
 
 	// Forward request to ego service
 	client := &http.Client{Timeout: 5 * time.Minute}
-	resp, err := client.Post("http://localhost:8084/api/ego/consolidate", "application/json", bytes.NewReader(body))
+	resp, err := client.Post(egoURL+"/api/ego/consolidate", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, "Failed to call ego service", http.StatusInternalServerError)
 		return
@@ -501,7 +520,7 @@ func getEgoMemories(w http.ResponseWriter, r *http.Request) {
 
 	// Forward request to ego service
 	client := &http.Client{Timeout: 10 * time.Second}
-	url := "http://localhost:8084/api/ego/memories" + r.URL.RawQuery
+	url := egoURL + "/api/ego/memories" + r.URL.RawQuery
 	resp, err := client.Get(url)
 	if err != nil {
 		http.Error(w, "Failed to call ego service", http.StatusInternalServerError)
@@ -529,7 +548,7 @@ func getEgoStatus(w http.ResponseWriter, r *http.Request) {
 
 	// Forward request to ego service
 	client := &http.Client{Timeout: 10 * time.Second}
-	url := "http://localhost:8084/api/ego/status"
+	url := egoURL + "/api/ego/status"
 	resp, err := client.Get(url)
 	if err != nil {
 		http.Error(w, "Failed to call ego service", http.StatusInternalServerError)
@@ -557,7 +576,7 @@ func getEgoExperiences(w http.ResponseWriter, r *http.Request) {
 
 	// Forward request to ego service
 	client := &http.Client{Timeout: 10 * time.Second}
-	url := "http://localhost:8084/api/ego/experiences" + r.URL.RawQuery
+	url := egoURL + "/api/ego/experiences" + r.URL.RawQuery
 	resp, err := client.Get(url)
 	if err != nil {
 		http.Error(w, "Failed to call ego service", http.StatusInternalServerError)
@@ -592,7 +611,7 @@ func postEgoClearLTM(w http.ResponseWriter, r *http.Request) {
 
 	// Forward request to ego service
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Post("http://localhost:8084/api/ego/clear-ltm", "application/json", bytes.NewReader(body))
+	resp, err := client.Post(egoURL+"/api/ego/clear-ltm", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, "Failed to call ego service", http.StatusInternalServerError)
 		return
@@ -620,7 +639,7 @@ func postAddEmbedding(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Post("http://localhost:8085/add", "application/json", bytes.NewReader(body))
+	resp, err := client.Post(embeddingsURL+"/add", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -641,7 +660,7 @@ func postAddEmbedding(w http.ResponseWriter, r *http.Request) {
 
 func getEmbeddings(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get("http://localhost:8085/embeddings")
+	resp, err := client.Get(embeddingsURL + "/embeddings")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -665,7 +684,7 @@ func getEmbeddingsBySource(w http.ResponseWriter, r *http.Request) {
 	source := path[len("/api/embeddings/source/"):]
 
 	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get("http://localhost:8085/embeddings/source/" + source)
+	resp, err := client.Get(embeddingsURL + "/embeddings/source/" + source)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -693,7 +712,7 @@ func postReduceDimensions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Post("http://localhost:8081/reduce-dimensions", "application/json", bytes.NewReader(body))
+	resp, err := client.Post(mlURL+"/reduce-dimensions", "application/json", bytes.NewReader(body))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -715,7 +734,7 @@ func postReduceDimensions(w http.ResponseWriter, r *http.Request) {
 // Health check proxy functions
 func getLLMHealth(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://localhost:8083/health")
+	resp, err := client.Get(llmURL + "/health")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -736,7 +755,7 @@ func getLLMHealth(w http.ResponseWriter, r *http.Request) {
 
 func getEgoHealth(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://localhost:8084/health")
+	resp, err := client.Get(egoURL + "/health")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -757,7 +776,7 @@ func getEgoHealth(w http.ResponseWriter, r *http.Request) {
 
 func getEmbeddingsPing(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://localhost:8085/ping")
+	resp, err := client.Get(embeddingsURL + "/ping")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -840,7 +859,12 @@ func checkServiceHealth(client *http.Client, port int, serviceName string) bool 
 		endpoint = "/ping"
 	}
 
-	resp, err := client.Get(fmt.Sprintf("http://localhost:%d%s", port, endpoint))
+	baseURLs := map[int]string{8080: gatewaySelf, 8081: mlURL, 8082: sentienceURL, 8083: llmURL, 8084: egoURL, 8085: embeddingsURL}
+	base, ok := baseURLs[port]
+	if !ok {
+		base = fmt.Sprintf("http://localhost:%d", port)
+	}
+	resp, err := client.Get(base + endpoint)
 	if err != nil {
 		return false
 	}

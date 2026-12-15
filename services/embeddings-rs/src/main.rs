@@ -107,7 +107,12 @@ async fn main() {
         .or(reduce_dimensions)
         .with(cors);
 
-    warp::serve(routes).run(([0, 0, 0, 0], 8085)).await;
+    // Bind to all interfaces by default (LAN access); override with BIND_ADDR, e.g. 127.0.0.1
+    let host: std::net::IpAddr = std::env::var("BIND_ADDR")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| [0, 0, 0, 0].into());
+    warp::serve(routes).run((host, 8085)).await;
 }
 
 fn with_store(store: EmbeddingStoreRef) -> impl Filter<Extract = (EmbeddingStoreRef,), Error = std::convert::Infallible> + Clone {
@@ -162,8 +167,9 @@ async fn reduce_dimensions_handler(
 
     // Call ML service for dimension reduction
     let client = reqwest::Client::new();
+    let ml_url = std::env::var("ML_SERVICE_URL").unwrap_or_else(|_| "http://localhost:8081".to_string());
     let ml_response = client
-        .post("http://localhost:8081/reduce-dimensions")
+        .post(format!("{}/reduce-dimensions", ml_url))
         .json(&serde_json::json!({
             "embeddings": embeddings,
             "method": method,

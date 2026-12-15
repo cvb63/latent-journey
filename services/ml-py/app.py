@@ -583,4 +583,5 @@ if __name__ == "__main__":
     log = logging.getLogger("werkzeug")
     log.setLevel(logging.ERROR)
 
-    app.run(host="0.0.0.0", port=8081, debug=False)
+    # 0.0.0.0 = reachable from the LAN (e.g. the Android app); set BIND_ADDR=127.0.0.1 to restrict
+    app.run(host=os.environ.get("BIND_ADDR", "0.0.0.0"), port=8081, debug=False)

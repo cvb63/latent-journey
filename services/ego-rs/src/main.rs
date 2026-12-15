@@ -161,7 +161,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
 
     info!("Ego service ready");
-    warp::serve(routes).run(([0, 0, 0, 0], config.port)).await;
+    // Bind to all interfaces by default (LAN access); override with BIND_ADDR, e.g. 127.0.0.1
+    let host: std::net::IpAddr = std::env::var("BIND_ADDR")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| [0, 0, 0, 0].into());
+    warp::serve(routes).run((host, config.port)).await;
 
     Ok(())
 }

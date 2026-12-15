@@ -15,7 +15,8 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             port: 8084,
-            ollama_url: "http://localhost:11434".to_string(),
+            ollama_url: std::env::var("OLLAMA_BASE_URL")
+                .unwrap_or_else(|_| "http://localhost:11434".to_string()),
             model: "llama3.2:3b".to_string(),
             temperature: 0.2,
             top_p: 0.9,

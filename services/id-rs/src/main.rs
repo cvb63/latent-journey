@@ -740,5 +740,10 @@ agent MultiModalAnalyzer {
 
     let routes = ping.or(healthz).or(run).or(tokenize).or(memory).or(memory_stream).or(clear_data).or(root).with(cors);
 
-    warp::serve(routes).run(([0, 0, 0, 0], 8082)).await;
+    // Bind to all interfaces by default (LAN access); override with BIND_ADDR, e.g. 127.0.0.1
+    let host: std::net::IpAddr = std::env::var("BIND_ADDR")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| [0, 0, 0, 0].into());
+    warp::serve(routes).run((host, 8082)).await;
 }
